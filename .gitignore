@@ -1,0 +1,12 @@
+.*-profile/
+.menu-unit/
+向ai许愿来了.md
+dist/animation-monitor/
+dist/AnimationMonitor-0.2.0.aseprite-extension
+dist/AnimationMonitor-0.3.0.aseprite-extension
+results/development/
+results/phase2/
+results/phase3/
+results/local/
+*.log
+__pycache__/

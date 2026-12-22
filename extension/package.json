@@ -1,0 +1,9 @@
+{
+  "name": "animation-monitor",
+  "displayName": "按标签预览",
+  "description": "在绘画时独立播放标签及组合动作，支持逐帧检查和热更新。",
+  "version": "1.0.0",
+  "author": { "name": "Animation Monitor" },
+  "categories": ["Scripts"],
+  "contributes": { "scripts": [{ "path": "./main.lua" }] }
+}

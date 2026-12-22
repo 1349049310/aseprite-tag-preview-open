@@ -1,0 +1,10 @@
+timeline_spec PASS (22636 checks)
+monitor_spec PASS (796 checks)
+grid_spec PASS (1033 checks)
+library_spec PASS (179 checks)
+edits_spec PASS (2210 checks)
+512 px | masters 12 / 25 | extra thumbnails 0 (0 bytes) | cold 14.99 ms | 60 warm passes 1.47 ms | re-renders 0
+1024 px | masters 6 / 6 | extra thumbnails 6 (98304 bytes) | cold 52.11 ms | 60 warm passes 1.52 ms | re-renders 0
+large_spec PASS
+pixels_spec PASS
+

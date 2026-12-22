@@ -1,0 +1,4 @@
+* text=auto
+*.aseprite binary
+*.aseprite-extension binary
+*.zip binary
