@@ -11,7 +11,7 @@ function gc:fillText(s,x,y)
   self.latins=self.latins+1
 end
 function gc:drawImage(im,x,y)
-  assert(im.width==12 and im.height==12 and not im:isEmpty())
+  assert((im.width==12 or im.width==7) and im.height==12 and not im:isEmpty())
   if seen[x] then assert(seen[x]==im.id,"glyph cache miss") end
   seen[x]=im.id
   self.images=self.images+1
@@ -24,9 +24,9 @@ for _,code in utf8.codes(names) do
   for _,v in ipairs(glyph) do assert(v>=0 and v<=4095) end
 end
 assert(P.width(gc,names)==utf8.len(names)*12)
-assert(P.width(gc,"Idle待机01")==60)
+assert(P.width(gc,"Idle待机01")==66)
 assert(P.trim(gc,"向右奔跑",42)=="向右...")
 assert(P.trim(gc,"向右奔跑",8)=="")
 for i=1,2 do P.draw(gc,names.." A",1,1,color) end
-assert(gc.images==utf8.len(names)*2 and gc.latins==2)
+assert(gc.images==(utf8.len(names)+1)*2 and gc.latins==0)
 print("pixels_spec PASS")

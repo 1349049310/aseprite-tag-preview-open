@@ -15,7 +15,7 @@ try {
     ./tests/menu_spec.ps1 -AsepriteRoot (Split-Path $Aseprite -Parent)
     $out=New-Item -ItemType Directory -Force -Path "results/$Name"
     $env:ASEPRITE_USER_FOLDER=(New-Item -ItemType Directory -Force -Path .batch-profile).FullName
-    $suites='timeline','monitor','grid','library','edits','large','pixels'
+    $suites='timeline','monitor','grid','library','edits','large','pixels','reflection'
     $commands=foreach ($s in $suites) { '--script'; "tests/${s}_spec.lua" }
     $log=& $Aseprite --noinapp -b @commands --script dist/animation-monitor/main.lua | Out-String
     $rc=$LASTEXITCODE

@@ -3,6 +3,7 @@ local function controlsTest(plugin)
   local s=fixture(64,6,6)
   local w=preview
   local step,checks,timer=0,0
+  local originalReflection
   local before,bounds,stamp,pixel,hiddenTime,firstTime,view,elapsed
   local function check(cond,msg)
     if not cond then error(msg) end
@@ -31,12 +32,19 @@ local function controlsTest(plugin)
       w:pause()
       stamp=m.timeline.tracks[2].elapsed
       before=m.timeline:frame(2)
+      w.opt.reflect=true
+      w:invalidate()
+      originalReflection=assert(w.reflections[1])
       pixel=app.pixelColor.rgba(15,249,11,255)
       app.useTool{tool="pencil",brush=Brush(1),color=Color(pixel),points={Point(2,2)}}
     elseif step==8 then
       size()
       check(m.timeline.tracks[2].elapsed==stamp and m.timeline:frame(2)==before,"pause drift")
       check(m.cache[1].image:getPixel(2,2)==pixel,"paused hot update")
+      check(w.reflections[1]~=originalReflection and w.reflections[1].stamp==m.cache[1].renderId,"reflection hot update")
+      w.opt.reflect=false
+      w.reflections=nil
+      w:invalidate()
       w:setSpeed("FPS",1000/24,0.5)
       check(m.timeline:frame(2)==before,"FPS jump")
       elapsed=m.timeline.tracks[2].elapsed
@@ -66,8 +74,9 @@ local function controlsTest(plugin)
       w.controls.show(w)
       check(w.settings and w.settings.data.unit=="ms/frame","settings did not reflect unit")
       check(math.abs(tonumber(w.settings.data.value)-1000/24)<1e-5,"unit conversion")
-      w.opt.bar=false
-      w.controls.update(w,"bar")
+      check(w.settings.data.reflect==false and w.settings.data.near==48,"reflection controls")
+      check(w.settings.data.rate==50 and not w.settings.data.zoom,"percentage")
+      check(w.opt.bar==nil and w.settings.data.bar==nil,"removed control bar")
       w:invalidate()
     elseif step==10 then
       size()
@@ -78,11 +87,11 @@ local function controlsTest(plugin)
     elseif step==15 then
       size()
       check(w.opt.paused and w.opt.zoom==6 and w.opt.rate==.5 and w.opt.unit=="ms/frame","play state")
-      check(not w.opt.bar and not w.opt.labels and w.grid.pattern and w.grid.cols==2,"view state")
+      check(not w.opt.labels and w.grid.pattern and w.grid.cols==2,"view state")
       check(m.timeline.tracks[2].elapsed==elapsed and m.timeline:frame(2)==before,"paused frame lost")
       w:mouseDown{button=MouseButton.RIGHT,x=10,y=10}
-      check(w.settings~=nil,"restore settings")
-      w.settings:close()
+      check(w.list and not w.settings,"right click actions")
+      w.list.d:close()
       w.opt.background="自选颜色"
       w:invalidate()
       check(w.grid.fill.rgbaPixel==w.opt.color.rgbaPixel,"custom background")
@@ -96,7 +105,7 @@ local function controlsTest(plugin)
       check(m.timeline.tracks[2].elapsed~=hiddenTime,"offscreen clock stopped")
       check(math.abs(m.timeline.tracks[2].elapsed-((w.last-firstTime)*12)%6)<0.0001,"speed multiplier")
       w:defaults()
-      check(w.grid.last==6 and w.grid.caption>0 and w.opt.bar and not w.grid.pattern,"reset grid")
+      check(w.grid.last==6 and w.grid.caption>0 and not w.grid.pattern,"reset grid")
       check(not m.timeline.frameMs and not w.opt.paused and w.opt.rate==1,"reset playback")
       size()
       w.dlg.bounds=Rectangle(bounds.x,bounds.y,bounds.width+40,bounds.height+60)
@@ -118,6 +127,14 @@ local function controlsTest(plugin)
       key("ArrowRight")
       key("Space")
       check(t:position(2)==1 and stopped==2 and app.frame.frameNumber==1,"right wrap and focus")
+      w:mouseDown{button=MouseButton.LEFT,x=c.x-1,y=c.y+10}
+      check(w.selected==nil and t.tracks[2].paused,"gutter clears focus but keeps pause")
+      key("ArrowRight")
+      check(stopped==2 and t:position(2)==1,"arrow ignored without selection")
+      w:selectTrack(2,false)
+      w:mouseDown{button=MouseButton.LEFT,x=1,y=25}
+      check(not w.selected and t.tracks[2].paused,"blank margin")
+      w:selectTrack(2,false)
       w:mouseDown(click)
       check(not w:anyPaused(),"second click resumes")
       w:mouseDown{button=MouseButton.LEFT,x=c.sx,y=c.sy}
@@ -126,18 +143,29 @@ local function controlsTest(plugin)
       check(t:position(2)==4,"drag center")
       w:mouseUp{x=c.sx+c.len+50,y=c.sy}
       check(t:position(2)==6 and not w.drag,"drag clamps at right")
-      local play={button=MouseButton.LEFT,x=w.width-30,y=9}
-      w:mouseDown(play)
+      local function button(offset)
+        local e={button=MouseButton.LEFT,x=w.width-offset,y=5}
+        w:mouseDown(e)
+        w:mouseUp(e)
+      end
+      button(25)
       check(not w:anyPaused(),"global play from local pause")
-      w:mouseDown(play)
+      button(25)
       check(w.opt.paused,"toolbar stop")
       w:mouseDown(click)
       check(not t.tracks[2].paused and t.tracks[1].paused and not w.opt.paused,"resume one after pause all")
-      w:mouseDown(play)
+      button(25)
       check(not w:anyPaused(),"resume remaining")
       w:mouseDown(click)
       stamp=t.tracks[2].elapsed
-      w:close()
+      w:zoomTo(3)
+      button(35)
+      check(not w.opt.zoom,"fit title button")
+      check(not w.selected and t.tracks[2].paused,"toolbar clears selection")
+      button(15)
+      check(w.settings~=nil,"settings title button")
+      button(5)
+      check(not w.dlg and not w.settings,"close title button")
       w:open()
     elseif step==26 then
       local t=m.timeline.tracks[2]
@@ -154,6 +182,43 @@ local function controlsTest(plugin)
       check(w.settings.data.cellW=="90" and w.settings.data.cellH=="112","settings update")
       w:defaults()
       check(w.opt.cellW==0 and w.opt.cellH==0,"auto-size")
+      w.settings:close()
+      w.opt.canvasColor=Color{r=246,g=228,b=175,a=255}
+      w.opt.background="透明"
+      w:invalidate()
+      check(not w.grid.fill and not w.grid.pattern,"transparent skips tile fill")
+      w.controls.show(w)
+      check(w.settings.data.canvasColor.rgbaPixel==w.opt.canvasColor.rgbaPixel,"window color input")
+      check(w.settings.data.background=="透明","transparent input")
+      w:close()
+      check(not w.selectionListeners,"release selection events")
+      w:open()
+    elseif step==34 then
+      check(w.opt.canvasColor.green==228 and not w.grid.fill and not w.grid.pattern,"restore transparent background")
+      w.opt.background="深灰"
+      w:invalidate()
+      check(w.grid.fill and w.grid.fill.red==45 and w.opt.canvasColor.red==246,"separate colors")
+      w:selectTrack(2,false)
+      app.frame=s.frames[3]
+    elseif step==37 then
+      check(not w.selected and m.timeline.tracks[2].paused,"timeline change clears selection only")
+      w:selectTrack(2,false)
+      app.useTool{tool="pencil",brush=Brush(1),color=Color(pixel),points={Point(10,12)}}
+    elseif step==41 then
+      check(not w.selected and m.timeline.tracks[2].paused,"drawing clears selection only")
+      w.opt.reflect=true
+      w:invalidate()
+      check(w.reflections and w.reflections.size>0 and w.grid.refHeight>0,"mirror")
+      w:mouseMove{x=w.width-45,y=4}
+      check(w.helpAt,"hover")
+      w.helpAt=0
+    elseif step==44 then
+      check(w.helpVisible,"help")
+      w:mouseMove{x=20,y=40}
+      check(not w.helpVisible,"dismiss")
+      w:defaults()
+      check(not w.opt.reflect and not w.reflections,"reset mirror")
+      check(w.opt.canvasColor.red==29 and w.grid.fill.red==45,"restore original backgrounds")
       finish("PASS")
     end
   end

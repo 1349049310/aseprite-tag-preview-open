@@ -167,4 +167,14 @@ for _, point in ipairs({ { -1, p.h - 1 }, { p.w, p.h - 1 }, { 0, p.h }, { 0, -1 
   eq(tag, nil, "outside-canvas click has no tag")
   eq(direction, nil, "outside-canvas click has no navigation")
 end
+for _,head in ipairs({11,0}) do
+  local o=settings(2,2)
+  local bordered=Grid.new(9,400,313,64,64,10,o,1,nil,3,head)
+  eq(bordered.navTop,head+3,"pagination inside frame")
+  eq(select(2,bordered:hit(2,bordered.navTop)),nil,"frame ignores navigation")
+  eq(select(2,bordered:hit(397,bordered.navTop)),nil,"right frame ignores navigation")
+  eq(bordered.ox>=3 and bordered.oy>=3,true,"top left inset")
+  eq(bordered.ox+2*bordered.cw<=397 and bordered.oy+2*bordered.ch<=310,true,"bottom right inset")
+  eq(bordered:hit(cell(bordered,4)),4,"bordered cell hit")
+end
 print(("grid_spec PASS (%d checks)"):format(checks))

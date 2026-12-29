@@ -1,0 +1,20 @@
+local R=dofile("extension/reflection.lua")
+local im=Image(6,6,ColorMode.RGB)
+local pc=app.pixelColor
+assert(not R.make(im,100,0).image)
+im:drawPixel(1,1,pc.rgba(255,0,0,255))
+im:drawPixel(2,2,pc.rgba(0,255,0,128))
+im:drawPixel(3,3,pc.rgba(0,0,255,255))
+local w={opt={near=100,far=0}}
+local a=R.get(w,1,im)
+assert(a.bottom==4/6 and a.image.width==3 and a.image.height==3)
+assert(a.image:getPixel(2,0)==im:getPixel(3,3))
+assert(pc.rgbaA(a.image:getPixel(1,1))==64)
+assert(pc.rgbaA(a.image:getPixel(0,2))==0)
+assert(R.get(w,1,im)==a)
+w.opt.near=50
+assert(pc.rgbaA(R.get(w,1,im).image:getPixel(2,0))==128)
+local big=Image(256,256,ColorMode.RGB)
+big:clear(pc.rgba(255,0,0,255))
+assert(R.make(big,50,10).image.width==128)
+print("reflection_spec PASS")

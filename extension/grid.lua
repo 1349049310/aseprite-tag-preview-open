@@ -5,13 +5,16 @@ Grid.__index=Grid
 local floor,ceil,min,max=math.floor,math.ceil,math.min,math.max
 local function clamp(x,a,b) return min(b,max(a,x)) end
 
-function Grid.new(n,w,h,iw,ih,fontH,opt,page,solo)
+function Grid.new(n,w,h,iw,ih,fontH,opt,page,solo,inset,titleHeight)
   local g=setmetatable({w=w,h=h,iw=iw,ih=ih,n=n,solo=solo},Grid)
+  inset=inset or 0
+  g.inset=inset
+  w,h=max(1,w-2*inset),max(1,h-2*inset)
   local fixedW=not solo and (opt.cellW or 0)>0
   local fixedH=not solo and (opt.cellH or 0)>0
   local cellW=max(iw,opt.cellW or 0)
   local cellH=max(ih,opt.cellH or 0)
-  local head=opt.bar and 22 or 0
+  local head=titleHeight or 0
   local available=max(1,h-head)
   local caption=opt.labels and fontH+6 or 0
   local function dims(height)
@@ -43,9 +46,9 @@ function Grid.new(n,w,h,iw,ih,fontH,opt,page,solo)
   g.cw,g.ch=floor(w/cols),floor((available-g.footer)/rows)
   if fixedW then g.cw=min(g.cw,cellW+4) end
   if fixedH then g.ch=min(g.ch,cellH+caption+4) end
-  g.ox,g.oy=floor((w-g.cw*cols)/2),head+floor((available-g.footer-g.ch*rows)/2)
-  if opt.bar~=nil then
-    g.navTop=head
+  g.ox,g.oy=inset+floor((w-g.cw*cols)/2),inset+head+floor((available-g.footer-g.ch*rows)/2)
+  if titleHeight then
+    g.navTop=inset+head
     g.oy=g.oy+g.footer
   end
   if g.ch<caption+10 then caption=0 end
@@ -55,25 +58,31 @@ function Grid.new(n,w,h,iw,ih,fontH,opt,page,solo)
   -- logical viewport when there isn't enough room on screen.
   g.logicalW=fixedW and cellW or max(iw,g.vw)
   g.logicalH=fixedH and cellH or max(ih,g.vh)
-  g.fit=min(max(1,g.vw-(fixedW and 0 or 4))/cellW,max(1,g.vh-(fixedH and 0 or 4))/cellH)
+  g.ratio=opt.reflect and opt.reflectHeight/100 or 0
+  g.gap=opt.reflect and min(opt.gap,max(0,g.vh-2)) or 0
+  g.fit=min(max(1,g.vw-(fixedW and 0 or 4))/cellW,max(1,g.vh-g.gap-(fixedH and 0 or 4))/max(cellH,ih*(1+g.ratio)))
   if g.fit>=1 then g.fit=min(64,floor(g.fit)) end
   g.zoom=opt.zoom or g.fit
   g.dw,g.dh=max(1,floor(iw*g.zoom+.5)),max(1,floor(ih*g.zoom+.5))
-  g.clip=g.dw>g.vw or g.dh>g.vh
+  g.refHeight=opt.reflect and max(1,floor(g.dh*g.ratio+.5)) or 0
+  if opt.reflect and not opt.zoom then g.refHeight=min(g.refHeight,max(0,g.vh-g.dh-g.gap)) end
+  g.totalH=g.dh+g.gap+g.refHeight
+  g.clip=g.dw>g.vw or g.totalH>g.vh
   g:pan(opt.panX,opt.panY)
   return g
 end
 
 function Grid:pan(x,y)
-  local left,top=floor((self.vw-self.dw)/2),floor((self.vh-self.dh)/2)
+  local left,top=floor((self.vw-self.dw)/2),floor((self.vh-self.totalH)/2)
   self.dx=left<0 and clamp(left+x,self.vw-self.dw,0) or left
-  self.dy=top<0 and clamp(top+y,self.vh-self.dh,0) or top
+  self.dy=top<0 and clamp(top+y,self.vh-self.totalH,0) or top
   self.panX,self.panY=self.dx-left,self.dy-top
 end
 
 function Grid:hit(x,y)
-  if x<0 or y<0 or x>=self.w or y>=self.h then return end
-  local nav=self.navTop or (self.h-self.footer)
+  local b=self.inset
+  if x<b or y<b or x>=self.w-b or y>=self.h-b then return end
+  local nav=self.navTop or (self.h-b-self.footer)
   if self.footer>0 and y>=nav and y<nav+self.footer then
     return nil,x<self.w/2 and -1 or 1
   end
@@ -90,11 +99,12 @@ function Grid:anchor(zoom,x,y)
     ax=(x-self.ox)%self.cw-2
     ay=(y-self.oy)%self.ch-2
   end
-  local function offset(a,d,v,old,new)
-    return floor(a-(a-d)*new/old-floor((v-new)/2)+.5)
+  local function offset(a,d,v,old,new,extra)
+    return floor(a-(a-d)*new/old-floor((v-new-(extra or 0))/2)+.5)
   end
+  local newH=max(1,floor(self.ih*zoom+.5))
   return offset(ax,self.dx,self.vw,self.dw,max(1,floor(self.iw*zoom+.5))),
-         offset(ay,self.dy,self.vh,self.dh,max(1,floor(self.ih*zoom+.5)))
+         offset(ay,self.dy,self.vh,self.dh,newH,self.gap+floor(newH*self.ratio+.5))
 end
 function Grid.step(z,d)
   if d>0 then

@@ -1,9 +1,12 @@
 local Window={}
+-- The default editor_selected nine-slice has three logical pixels per side.
+local border=3
 Window.__index=Window
 local floor,min,max=math.floor,math.min,math.max
 local function rgb(r,g,b) return Color{r=r,g=g,b=b,a=255} end
 local bg,tile,light,label,accent=rgb(29,32,40),rgb(45,49,60),rgb(223,226,232),rgb(222,226,233),rgb(120,211,188)
 local rail,still=rgb(90,100,115),rgb(255,193,95)
+local darkAccent,darkStill,paleRail=rgb(0,64,62),rgb(90,40,0),rgb(165,174,185)
 local text,shorten=Pixels.draw,Pixels.trim
 
 function Window.new(Monitor,Timeline,Grid,Controls,Library,Actions,Toolbar)
@@ -16,13 +19,14 @@ function Window:invalidate()
   if self.dlg then self.dlg:repaint() end
 end
 function Window:defaults()
+  self.reflections=nil
   self.opt=self.controls.defaults()
   self.solo,self.page,self.back=nil,1,nil
   self.selected=nil
   for _,t in ipairs(self.model.timeline.tracks) do t.paused=false end
   self.model.timeline:setFrameMs(nil)
   self.last=os.clock()
-  for _,id in ipairs({"bar","play","fit","speed"}) do self.controls.update(self,id) end
+  self.controls.update(self,"fit")
   self:invalidate()
 end
 function Window:anyPaused()
@@ -100,6 +104,7 @@ function Window:zoomBy(dir,x,y)
 end
 function Window:flip(dir)
   if not self.grid or self.grid.pages<=1 then return end
+  self:deselect()
   self.page=(self.page-1+dir)%self.grid.pages+1
   self:invalidate()
 end
@@ -122,11 +127,19 @@ function Window:focus(i)
   self:invalidate()
 end
 
+-- Selection owns the arrow keys. Paused tracks keep their own clocks.
+function Window:deselect()
+  self.recent=nil
+  if not self.selected then return end
+  self.selected=nil
+  if self.dlg then self.dlg:repaint() end
+end
 function Window:selectTrack(i,toggle)
   local tracks=self.model.timeline.tracks
   local t=tracks[i]
   if not t then return end
   self.selected=t.key
+  self.selectedGeneration=self.model.generation
   if self.opt.paused then
     for _,track in ipairs(tracks) do track.paused=true end
     self.opt.paused=false
@@ -142,6 +155,14 @@ function Window:scrub(i,x)
   self.dlg:repaint()
 end
 function Window:mouseUp(e)
+  if self.pressed then
+    local name=self.pressed
+    self.pressed=nil
+    self.hover=self.toolbar.hit(self,e.x,e.y)
+    if self.hover==name then self.toolbar.click(self,name) end
+    if self.dlg then self.dlg:repaint() end
+    return
+  end
   local a,g=self.drag,self.grid
   self.drag=nil
   if a and a.seek and g and g.cells[a.seek] and g.cells[a.seek].sx and
@@ -164,15 +185,27 @@ function Window:key(e)
 end
 function Window:mouseDown(e)
   self.drag=nil
-  if e.button==MouseButton.RIGHT then self.controls.show(self) return end
-  local tool=self.toolbar.hit(self,e.x,e.y)
-  if tool then self.toolbar.click(self,tool) return end
+  if e.button~=MouseButton.LEFT or e.y<self.toolbar.height then self:deselect() end
+  if e.button==MouseButton.RIGHT then self.actions.show(self) return end
+  if e.y<self.toolbar.height then
+    if e.button~=MouseButton.LEFT then return end
+    local tool=self.toolbar.hit(self,e.x,e.y)
+    self.pressed,self.hover=tool,tool
+    if not tool then self.drag={move=true,x=e.x,y=e.y} end
+    self.dlg:repaint()
+    return
+  end
   local g=self.grid
   if not g then return end
   local i,dir=g:hit(e.x,e.y)
   if dir then self:flip(dir) return end
-  if not i then return end
+  if not i then self:deselect() return end
   local c=g.cells[i]
+  if e.x<c.x or e.x>=c.x+g.vw or e.y<c.y or
+     (e.y>=c.y+g.vh and (not c.cy or e.y<c.cy-2 or e.y>=c.y+g.ch-2)) then
+    self:deselect()
+    return
+  end
   if e.button==MouseButton.LEFT then
     if c.sx and e.y>=c.cy-2 and e.x>=c.sx-5 then
       self:selectTrack(i,false)
@@ -190,7 +223,11 @@ end
 function Window:doubleClick(e)
   if not self.grid or e.button~=MouseButton.LEFT then return end
   local i=self.grid:hit(e.x,e.y)
-  if not i or e.y>=self.grid.cells[i].y+self.grid.vh then return end
+  local c=i and self.grid.cells[i]
+  if not c or e.x<c.x or e.x>=c.x+self.grid.vw or e.y<c.y or e.y>=c.y+self.grid.vh then
+    if not c or not c.cy or e.y<c.cy-2 then self:deselect() end
+    return
+  end
   local r=self.recent
   if r and r.index==i and os.clock()-r.at<.8 then
     self.opt.paused=r.global
@@ -204,6 +241,11 @@ function Window:doubleClick(e)
 end
 function Window:mouseMove(e)
   local g,a=self.grid,self.drag
+  if a and a.move then
+    local r,u=self.dlg.bounds,app.uiScale
+    self.dlg.bounds=Rectangle(r.x+(e.x-a.x)*u,r.y+(e.y-a.y)*u,r.width,r.height)
+    return
+  end
   if a and g then
     if a.seek then self:scrub(a.seek,e.x) return end
     g:pan(e.x-a.x,e.y-a.y)
@@ -211,11 +253,16 @@ function Window:mouseMove(e)
     self.dlg:repaint()
   else
     local tool=self.toolbar.hit(self,e.x,e.y)
-    if tool~=self.hover then self.hover=tool self.dlg:repaint() end
+    if tool~=self.hover then
+      self.hover=tool
+      self.helpAt=tool=="help" and os.clock()+.35 or nil
+      self.helpVisible=false
+      self.dlg:repaint()
+    end
   end
 end
 function Window:wheel(e)
-  if e.deltaY==0 then return end
+  if e.deltaY==0 or e.y and e.y<self.toolbar.height then return end
   local dir=e.deltaY<0 and 1 or -1
   if e.shiftKey then self:flip(-dir) else self:zoomBy(dir,e.x,e.y) end
 end
@@ -233,16 +280,18 @@ function Window:geometry(gc,w,h)
   local m,o=self.model,self.opt
   local solo=self.solo and min(#m.defs,self.solo)
   local captionH=gc:measureText("A0").height
-  local g=self.Grid.new(#m.defs,w,h,m.width,m.height,captionH,o,self.page,solo)
-  self.drag=nil
+  local g=self.Grid.new(#m.defs,w,h,m.width,m.height,captionH,o,self.page,solo,2*border,self.toolbar.height)
+  if not (self.drag and self.drag.move) then self.drag=nil end
   if not solo then self.page=g.page end
   if g.footer>0 then
     g.nav=g.page.." / "..g.pages
     g.navX=floor((w-gc:measureText(g.nav).width)/2)
   end
   g.defs,g.cells=m.defs,{}
-  g.fill=o.background=="浅灰" and light or o.background=="自选颜色" and o.color or tile
-  if o.background=="棋盘格" then g.pattern=checker(g) end
+  if o.background=="棋盘格" then g.pattern=checker(g)
+  elseif o.background~="透明" then
+    g.fill=o.background=="浅灰" and light or o.background=="自选颜色" and o.color or tile
+  end
   for i=g.first,g.last do
     local x=g.ox+((i-g.first)%g.cols)*g.cw
     local y=g.oy+floor((i-g.first)/g.cols)*g.ch
@@ -266,18 +315,30 @@ function Window:paint(gc)
   local start=os.clock()
   local m,w,h=self.model,gc.width,gc.height
   gc.antialias=false
-  gc.color=bg
+  gc.color=app.theme.color.window_face
   gc:fillRect(Rectangle(0,0,w,h))
   self.toolbar.paint(self,gc)
+  local top=self.toolbar.height+border
+  if w<4*border+1 or h<top+3*border+1 then return end
+  local canvas=self.opt.canvasColor
+  local bright=299*canvas.red+587*canvas.green+114*canvas.blue>=135000
+  local caption=bright and bg or label
+  local pointer=bright and darkAccent or accent
+  local pausedInk=bright and darkStill or still
+  gc.color=canvas
+  gc:fillRect(Rectangle(border,top,w-2*border,h-top-border))
+  gc:drawThemeRect("editor_selected",border,top,w-2*border,h-top-border)
   local sprite=app.sprite
   if not sprite or sprite.id~=m.spriteId then
-    text(gc,"请打开动画文件",10,32,label)
+    text(gc,"请打开动画文件",10,32,caption)
+    self.toolbar.help(self,gc)
     return
   end
   if m.dirty then m:refresh(start) end
   if #m.defs==0 then
-    text(gc,"请在「动作」中勾选要预览的标签",10,32,label)
+    text(gc,"请在「动作与组合」中勾选要预览的标签",10,32,caption)
     self.grid=nil
+    self.toolbar.help(self,gc)
     return
   end
   if w<8 or h<32 then return end
@@ -289,7 +350,7 @@ function Window:paint(gc)
     local c=g.cells[i]
     if g.pattern then
       gc:drawImage(g.pattern,0,0,g.pattern.width,g.pattern.height,c.x,c.y,g.vw,g.vh)
-    else
+    elseif g.fill then
       gc.color=g.fill
       gc:fillRect(c.rect)
     end
@@ -302,11 +363,12 @@ function Window:paint(gc)
       gc:clip()
     end
     gc:drawImage(im,0,0,im.width,im.height,c.x+g.dx,c.y+g.dy,g.dw,g.dh)
+    if g.refHeight>0 then Reflection.draw(self,gc,n,im,c.x+g.dx,c.y+g.dy,g) end
     if g.clip then gc:restore() end
     local t=m.timeline.tracks[i]
     local paused=self.opt.paused or t.paused
     if self.selected==t.key then
-      gc.color=paused and still or accent
+      gc.color=paused and pausedInk or pointer
       gc:strokeRect(c.rect)
     end
     if t.paused then
@@ -317,12 +379,12 @@ function Window:paint(gc)
       gc:fillRect(Rectangle(c.x+10,c.y+5,2,7))
     end
     if g.caption>0 then
-      text(gc,c.name,c.x+3,c.cy,paused and still or label)
-      gc.color=rail
+      text(gc,c.name,c.x+3,c.cy,paused and pausedInk or caption)
+      gc.color=bright and paleRail or rail
       gc:fillRect(c.rail)
       local p=m.timeline:position(i)
       local x=c.sx+floor(c.len*(t.count==1 and .5 or ((p-1)/(t.count-1)))+.5)
-      gc.color=paused and still or accent
+      gc.color=paused and pausedInk or pointer
       gc:fillRect(Rectangle(x-1,c.sy-4,2,9))
       gc:fillRect(Rectangle(x-3,c.sy-5,6,2))
       gc:fillRect(Rectangle(x-3,c.sy+4,6,2))
@@ -331,15 +393,17 @@ function Window:paint(gc)
     if m.defs[i].isGroup then c.step=m.timeline.tracks[i].step end
   end
   if g.footer>0 then
-    text(gc,"<",10,g.navTop+4,accent)
-    text(gc,g.nav,g.navX,g.navTop+4,label)
-    text(gc,">",w-18,g.navTop+4,accent)
+    text(gc,"<",10,g.navTop+4,pointer)
+    text(gc,g.nav,g.navX,g.navTop+4,caption)
+    text(gc,">",w-18,g.navTop+4,pointer)
   end
+  self.toolbar.help(self,gc)
   self.paints=self.paints+1
   if self.onPainted then self.onPainted(self,start,os.clock()) end
 end
 
 function Window:bind(s)
+  self.reflections=nil
   local m=self.model
   self.grid,self.drag,self.recent=nil,nil,nil
   self.actions.close(self)
@@ -372,6 +436,10 @@ function Window:tick()
   local now=os.clock()
   local m,s=self.model,app.sprite
   local changed=false
+  if self.helpAt and now>=self.helpAt then
+    self.helpAt,self.helpVisible=nil,true
+    changed=true
+  end
   if (s and s.id or nil)~=m.spriteId then
     self:bind(s)
     self.last=now
@@ -379,6 +447,10 @@ function Window:tick()
   end
   if s then
     local dirty=m:refresh(now)
+    if self.selected and self.selectedGeneration~=m.generation then
+      self.selected,self.recent=nil,nil
+      changed=true
+    end
     if m.width~=self.sizeW or m.height~=self.sizeH then self:syncDimensions() end
     if self.list and self.list.raw~=m.raw then self.actions.refresh(self) end
     local moved=not self.opt.paused and m.timeline:advance((now-self.last)*1000*self.opt.rate)
@@ -406,7 +478,10 @@ function Window:tick()
 end
 
 function Window:release()
+  self.reflections=nil
   if self.timer then self.timer:stop() end
+  for _,listener in ipairs(self.selectionListeners or {}) do app.events:off(listener) end
+  self.selectionListeners,self.selected,self.recent=nil,nil,nil
   self.actions.close(self)
   if self.settings then self.settings:close() end
   if self:anyPaused() then
@@ -428,7 +503,8 @@ end
 function Window:open()
   if self.dlg then return end
   self:bind(app.sprite)
-  self.dlg=Dialog{title="按标签预览",resizeable=true,autofit=0,onclose=function()
+  self.pressed,self.hover,self.helpAt,self.helpVisible=nil,nil,nil,false
+  self.dlg=Dialog{title="按标签预览",notitlebar=true,resizeable=true,autofit=0,onclose=function()
     if self.dlg then self.bounds=self.dlg.bounds self:release() end
   end}
   self.dlg:canvas{id="grid",width=200,height=96,autoscaling=true,
@@ -445,6 +521,13 @@ function Window:open()
   local bounds=self.bounds or Rectangle(8*u,58*u,412*u,336*u)
   self.dlg:show{wait=false,bounds=bounds}
   if not self.bounds then self.dlg.bounds=bounds end
+  self.selectionListeners={}
+  local function clearSelection()
+    if self.selected then self:deselect() end
+  end
+  for _,name in ipairs({"sitechange","fgcolorchange","bgcolorchange","beforecommand"}) do
+    self.selectionListeners[#self.selectionListeners+1]=app.events:on(name,clearSelection)
+  end
   self.timer=Timer{interval=0.016,ontick=function() self:tick() end}
   self.timer:start()
 end

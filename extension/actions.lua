@@ -1,8 +1,8 @@
 -- Each editor has a private draft. Nothing is written to the user's sprite.
 local A={}
 local function rgb(r,g,b) return Color{r=r,g=g,b=b,a=255} end
-local bg,band,selected,fg,dim,mint=rgb(29,32,40),rgb(37,41,50),rgb(47,73,84),
-                                  rgb(238,240,245),rgb(176,187,201),rgb(123,225,193)
+local bg,band,selected,fg,dim,mint=rgb(255,255,255),rgb(232,232,232),rgb(255,85,85),
+                                  rgb(30,30,30),rgb(90,90,90),rgb(51,61,70)
 local row=20
 local function clamp(i,n) return math.max(1,math.min(i,n)) end
 local function draw(gc,state,items,describe)
@@ -16,13 +16,13 @@ local function draw(gc,state,items,describe)
     if not item then break end
     local y=(j-1)*row
     local prefix,name,info=describe(item,i)
-    gc.color=i==state.index and selected or (j%2==0 and band or bg)
-    gc:fillRect(Rectangle(0,y,gc.width,row-1))
-    gc.color=item.visible==false and dim or mint
-    gc:fillText(prefix,6,y+4)
+    gc.color=i==state.index and selected or (i%2==0 and band or bg)
+    gc:fillRect(Rectangle(0,y,gc.width,row))
+    local ink=i==state.index and bg
+    Pixels.draw(gc,prefix,6,y+4,ink or (item.visible==false and dim or mint))
     local right=gc.width-8-Pixels.width(gc,info)
-    Pixels.draw(gc,info,right,y+4,dim)
-    Pixels.draw(gc,Pixels.trim(gc,name,right-42),34,y+4,fg)
+    Pixels.draw(gc,info,right,y+4,ink or dim)
+    Pixels.draw(gc,Pixels.trim(gc,name,right-42),34,y+4,ink or fg)
   end
   if #items==0 then Pixels.draw(gc,state.empty,10,10,dim) end
   if state.capacity<#items then
@@ -40,6 +40,7 @@ function A.close(w)
   if w.list then w.list.d:close() end
 end
 function A.apply(w)
+  w:deselect()
   w:leaveSolo()
   w.model:compile()
   w:invalidate()
@@ -147,6 +148,7 @@ function A.editor(w,group)
       return tostring(i),t and t.name or "标签已移除",(item.forward and "正向" or "原方向").." x"..tostring(item.repeatCount or "?")
     end)
   end,onmousedown=function(ev)
+    w:deselect()
     select(e.top+math.floor(ev.y/row))
   end,onwheel=function(ev)
     e.top=e.top+(ev.deltaY>0 and 1 or -1)
@@ -193,6 +195,7 @@ function A.editor(w,group)
 end
 
 function A.show(w)
+  w:deselect()
   if w.list then A.close(w) return end
   local book=w.model.book
   if not book then app.alert("请先打开动画文件。") return end
@@ -227,6 +230,7 @@ function A.show(w)
       d:repaint()
     end,
     onmousedown=function(ev)
+      w:deselect()
       local i=l.top+math.floor(ev.y/row)
       local item=l.items[i]
       if not item then return end
@@ -240,7 +244,7 @@ function A.show(w)
         if t.items then A.editor(w,t) else t.visible=not t.visible A.apply(w) end
       end
     end}
-  d:entry{id="rate",label="单项倍率  0.05–16",text="1",onchange=function()
+  d:entry{id="rate",label="单项倍率",text="1",onchange=function()
     local item=l.items[l.index]
     if not item or l.busy then return end
     local value=tonumber(d.data.rate)

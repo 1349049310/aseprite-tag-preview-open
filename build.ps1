@@ -4,7 +4,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $target = if ($TestProfile) { '.test-profile/extensions/animation-monitor' } else { 'dist/animation-monitor' }
 New-Item -ItemType Directory -Force -Path $target | Out-Null
 Copy-Item -LiteralPath 'extension/package.json','extension/FONT-LICENSE.txt' -Destination $target -Force
-$parts = foreach ($name in 'Timeline','Library','Monitor','Grid','Glyphs','Pixels','Controls','Toolbar','Actions','Window') {
+$parts = foreach ($name in 'Timeline','Library','Monitor','Grid','Glyphs','Pixels','Reflection','Controls','Toolbar','Actions','Window') {
     $source = Get-Content -Raw -Encoding UTF8 -LiteralPath "extension/$($name.ToLowerInvariant()).lua"
     "local $name = (function()`n$source`nend)()"
 }

@@ -239,6 +239,7 @@ function Monitor:get(n)
     item.pending,item.checked=nil,nil
     if item.epoch~=self.epoch or key~=item.key or item.transient then
       item.image=self:render(n,item.image)
+      item.renderId=self.renders
       item.small=nil
       item.transient=nil
     else
@@ -287,6 +288,7 @@ function Monitor:probe(now,n,first,last)
       self.probes=self.probes+1
       local changed=not copy:isEqual(item.image)
       if changed then
+        item.renderId=self.renders
         self.spare,item.image,item.transient,item.small=item.image,copy,true,nil
       else
         self.spare=copy
